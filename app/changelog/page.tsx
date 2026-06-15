@@ -1,18 +1,19 @@
 import type { Metadata } from "next";
+import { requireActiveProject } from "@/lib/project";
 import { getChangelogEntries } from "@/lib/queries";
 import { parseLabels } from "@/lib/types";
 import { formatDate } from "@/lib/format";
-import { SITE } from "@/lib/config";
-import { AppChip, ChangelogLabelBadge } from "@/components/Badges";
+import { ChangelogLabelBadge } from "@/components/Badges";
 import { Markdown } from "@/components/Markdown";
 
 export const metadata: Metadata = {
   title: "Changelog",
-  description: `New features, improvements, and fixes — everything shipping in ${SITE.name}.`,
+  description: "New features, improvements, and fixes — everything shipping in this project.",
 };
 
 export default async function ChangelogPage() {
-  const entries = await getChangelogEntries();
+  const project = await requireActiveProject();
+  const entries = await getChangelogEntries(project.id);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -39,7 +40,6 @@ export default async function ChangelogPage() {
                   {parseLabels(entry.labels).map((label) => (
                     <ChangelogLabelBadge key={label} label={label} />
                   ))}
-                  <AppChip appId={entry.appId} />
                 </div>
                 <h2 className="mt-3 text-lg font-semibold text-stone-900">{entry.title}</h2>
                 <Markdown className="mt-2">{entry.body}</Markdown>

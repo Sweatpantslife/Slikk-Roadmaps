@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { getCurrentUser } from "@/lib/auth";
+import { requireActiveProject } from "@/lib/project";
 import { getNotifications } from "@/lib/queries";
 import { timeAgo } from "@/lib/format";
 import { MarkAllRead } from "@/components/MarkAllRead";
@@ -16,10 +17,11 @@ const TYPE_ICONS: Record<string, string> = {
 };
 
 export default async function NotificationsPage() {
+  const project = await requireActiveProject();
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/notifications");
 
-  const notifications = await getNotifications();
+  const notifications = await getNotifications(project.id);
   const hasUnread = notifications.some((n) => !n.readAt);
 
   return (

@@ -33,6 +33,14 @@ services:
       APP_URL: ${APP_URL:-${SERVICE_FQDN_APP_3000:-http://localhost:3000}}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
 
+      # --- Multi-project subdomains -------------------------------------------
+      # Projects live at <slug>.ROOT_DOMAIN; add both ROOT_DOMAIN and
+      # *.ROOT_DOMAIN as domains on this service so Traefik issues a wildcard
+      # cert and routes every subdomain here.
+      ROOT_DOMAIN: ${ROOT_DOMAIN:-}
+      DEFAULT_PROJECT_SLUG: ${DEFAULT_PROJECT_SLUG:-}
+      DEFAULT_PROJECT_NAME: ${DEFAULT_PROJECT_NAME:-}
+
       # --- Database -----------------------------------------------------------
       # Set DATABASE_URL directly to point at an external database or to supply a
       # pre-encoded connection string (e.g. a password with special characters).

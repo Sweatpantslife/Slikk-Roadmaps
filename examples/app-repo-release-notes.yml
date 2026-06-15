@@ -1,8 +1,8 @@
 # Release notes, written by an AI agent in CI.
 #
 # Copy this file into each Slikk app repository as
-# .github/workflows/release-notes.yml and set APP_ID below. On every release
-# tag, Claude Code reads what changed since the previous tag, writes
+# .github/workflows/release-notes.yml and set PROJECT_SLUG below. On every
+# release tag, Claude Code reads what changed since the previous tag, writes
 # customer-facing release notes, and submits them to the feedback hub as a
 # DRAFT changelog entry — review and publish at /admin/changelog.
 #
@@ -28,7 +28,7 @@ on:
     tags: ["v*"]
 
 env:
-  APP_ID: web # which Slikk app this repo is: web | mobile | desktop
+  PROJECT_SLUG: web # the feedback-hub project this repo ships to (its subdomain slug)
 
 permissions:
   contents: read
@@ -58,7 +58,7 @@ jobs:
           claude_args: |
             --allowedTools "Read,Write,Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(curl:*)" --max-turns 25
           prompt: |
-            You are preparing customer-facing release notes for the "${{ env.APP_ID }}" app,
+            You are preparing customer-facing release notes for the "${{ env.PROJECT_SLUG }}" project,
             release ${{ github.ref_name }}.
 
             1. Read /tmp/changes.log — the commits in this release. When a commit message
@@ -68,7 +68,7 @@ jobs:
                - One bullet per user-visible change, phrased as the benefit to the user.
                - Skip refactors, chores, CI, dependency bumps, and anything users can't see.
             3. Write a payload.json with these fields, then submit it:
-               - appId: "${{ env.APP_ID }}"
+               - projectSlug: "${{ env.PROJECT_SLUG }}"
                - version: "${{ github.ref_name }}"
                - body: your markdown release notes
                - labels: the subset of ["NEW","IMPROVED","FIXED"] matching your sections

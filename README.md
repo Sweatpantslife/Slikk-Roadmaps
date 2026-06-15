@@ -1,15 +1,38 @@
 # Slikk Feedback Hub
 
-A self-hosted feedback board, public roadmap, and changelog for the Slikk apps — inspired by [Base44's feedback hub](https://feedback.base44.com).
+A self-hosted, **multi-project** feedback board, public roadmap, and changelog — inspired by
+[Base44's feedback hub](https://feedback.base44.com). Each project lives in its own space on its own
+subdomain (`<slug>.your-domain.com`), with its own board, roadmap, changelog, and admins. The apex
+domain shows a directory of every project. See [Projects & subdomains](#projects--subdomains).
 
 | Page | What it does |
 | --- | --- |
-| **Board** (`/`) | Members suggest features, improvements, and bug reports; vote and comment. Category tabs with live counts, Top / Trending / New sorting, per-app filtering, and full-text search. |
+| **Index** (apex `/`) | A directory of every project, each linking to its own subdomain. |
+| **Board** (`<slug>.` `/`) | Members suggest features, improvements, and bug reports; vote and comment. Category tabs with live counts, Top / Trending / New sorting, and full-text search — scoped to the project. |
 | **Roadmap** (`/roadmap`) | Three columns — Planned, In progress, Shipped — fed directly by post statuses. Votable from the roadmap. |
 | **Changelog** (`/changelog`) | Markdown release notes with New / Improved / Fixed labels and per-app tags, on a timeline. |
 | **Notifications** (`/notifications`) | In-app updates for posts you follow — status changes, official responses, and new comments. |
 | **About / Guidelines** (`/about`, `/guidelines`) | How feedback flows to the team, and how to write posts that ship. |
-| **Admin** (`/admin`) | Team-only area: triage posts (status, pin, delete), post official team responses, comment with a team badge, and write/publish changelog entries (drafts supported) — or auto-generate release notes from shipped posts. |
+| **Admin** (`/admin`) | Per-project admins triage posts (status, pin, delete), post official team responses, comment with a team badge, and write/publish changelog entries (drafts supported) — or auto-generate release notes from shipped posts. |
+| **Projects** (`/admin/projects`) | Super-admin area: create projects (each gets a subdomain), edit/archive them, and grant per-project admin rights by email. |
+
+## Projects & subdomains
+
+Every project is reached at `<slug>.ROOT_DOMAIN` and is fully self-contained: its board, roadmap,
+changelog, notifications, and admin only ever show that project's data. The apex domain
+(`ROOT_DOMAIN` itself) serves the project directory.
+
+- **One login, every project.** Accounts are shared across all subdomains — the session cookie is
+  scoped to `ROOT_DOMAIN`, so signing in on one project signs you in everywhere.
+- **Two admin tiers.** The bootstrap `ADMIN_EMAIL` account is a **super-admin**: it manages every
+  project and creates new ones at `/admin/projects`. It can also grant **per-project admin** rights
+  to any registered account by email — those users administer only the projects they're added to.
+- **Add a project** at `/admin/projects`: pick a name and a `slug` (the subdomain). It's live as soon
+  as DNS for `<slug>.ROOT_DOMAIN` points at the app — no redeploy.
+
+Set `ROOT_DOMAIN` in the environment (e.g. `feedback.example.com`) and point a **wildcard** DNS record
+and TLS certificate at the app. In local dev, leave it unset to default to `localhost` — projects
+resolve from `http://<slug>.localhost:3000` (browsers route every `*.localhost` name to 127.0.0.1).
 
 ## Accounts — no guest posting
 
@@ -25,9 +48,13 @@ Members are automatically subscribed to posts they create, vote on, or comment o
 npm install                                     # also runs `prisma generate`
 cp .env.example .env                            # set ADMIN_EMAIL / ADMIN_PASSWORD
 docker compose -f docker-compose.dev.yml up -d  # PostgreSQL for local dev
-npm run setup                                   # push schema + seed demo data
+npm run setup                                   # push schema + seed demo projects
 npm run dev                                     # http://localhost:3000
 ```
+
+`http://localhost:3000` is the **project index**. The seed creates four demo projects — open one at its
+subdomain, e.g. `http://web.localhost:3000` (also `mobile.`, `desktop.`, `general.`). Browsers route every
+`*.localhost` name to 127.0.0.1, so no hosts-file edits are needed.
 
 Prefer your own database? Point `DATABASE_URL` in `.env` at any PostgreSQL
 instance and run `npm run setup`. To deploy, jump to
@@ -58,15 +85,16 @@ register your account and promote it with `make-admin`.
 ## Automated release notes
 
 Every post marked **Shipped** is tracked until a changelog entry covers it, so release notes are generated
-instead of written from scratch. Generation groups the outstanding shipped posts **per app** (cross-app posts
-get their own entry), buckets them into New / Improved / Fixed from their category, links each bullet back to
-the original post with its vote count, and saves one entry per app — as a draft to polish, or published directly.
+instead of written from scratch. Generation runs **per project**: it gathers that project's outstanding
+shipped posts, buckets them into New / Improved / Fixed from their category, links each bullet back to the
+original post with its vote count, and saves one entry — as a draft to polish, or published directly. The
+admin UI generates for the project you're in; the CLI and cron endpoint sweep every project.
 
 Three ways to trigger it:
 
 | Trigger | How |
 | --- | --- |
-| **Admin UI** | `/admin/changelog` shows how many shipped posts aren't covered yet — click **Generate drafts**, edit, publish. |
+| **Admin UI** | A project's `/admin/changelog` shows how many of its shipped posts aren't covered yet — click **Generate draft**, edit, publish. |
 | **CLI** | `npm run release-notes` creates drafts; `npm run release-notes -- --publish` publishes immediately. |
 | **HTTP (cron / CI)** | `POST /api/release-notes` with `Authorization: Bearer $RELEASE_NOTES_SECRET` (set the env var to enable the endpoint). Add `?publish=1` to publish without review. |
 
@@ -94,8 +122,9 @@ the hub:
    **draft** entry for that app — reviewed and published at `/admin/changelog` like any other.
 
 Copy [`examples/app-repo-release-notes.yml`](examples/app-repo-release-notes.yml) into each app repo as
-`.github/workflows/release-notes.yml`, set its `APP_ID`, and add the `ANTHROPIC_API_KEY`,
-`FEEDBACK_HUB_URL`, and `RELEASE_NOTES_SECRET` repository secrets.
+`.github/workflows/release-notes.yml`, set its `PROJECT_SLUG` (the target project's subdomain slug), and add
+the `ANTHROPIC_API_KEY`, `FEEDBACK_HUB_URL`, and `RELEASE_NOTES_SECRET` repository secrets. The ingest
+endpoint posts to the apex host; the `projectSlug` field in the payload selects which project to file under.
 
 **Closing the loop from commits:** a commit (or squashed PR) whose message carries a `Fixes-Feedback:`
 trailer automatically marks that feedback post **Shipped** when the notes are ingested — subscribers are
@@ -119,8 +148,11 @@ board / roadmap / changelog / notifications.
 
 ## Customizing
 
-- **Your apps** — edit the `APPS` list in [`lib/config.ts`](lib/config.ts). Every app filter, chip, and dropdown follows it.
-- **Branding & copy** — the site name, tagline, hero text, and contact email live in the `SITE` object in the same file; the logo is [`components/Logo.tsx`](components/Logo.tsx).
+- **Your projects** — create and manage them at `/admin/projects` (super-admin). Each has a name, a `slug`
+  (its subdomain), and an optional tagline; archive one to take its subdomain offline without deleting data.
+- **Branding & copy** — the shared site name, tagline, hero text, and contact email live in the `SITE` object in
+  [`lib/config.ts`](lib/config.ts); the logo is [`components/Logo.tsx`](components/Logo.tsx). Per-project name and
+  tagline come from the project itself.
 - **Statuses, categories, labels** — display names and colors are in [`lib/types.ts`](lib/types.ts).
 - **Guidelines & about copy** — [`app/guidelines/page.tsx`](app/guidelines/page.tsx) and [`app/about/page.tsx`](app/about/page.tsx).
 
@@ -156,11 +188,15 @@ Server Actions trust the proxied host.
 `docker-compose.yml` is Coolify-ready — its built-in Traefik handles HTTPS:
 
 1. Create a **Docker Compose** resource pointing at this repo.
-2. Set a **domain** on the `app` service. Coolify terminates TLS and routes to
-   port 3000 (wired through the `SERVICE_FQDN_APP_3000` magic variable).
-3. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the environment — the Postgres
-   password is generated for you via `SERVICE_PASSWORD_POSTGRES`.
-4. Deploy. `GET /api/health` is used as the health check.
+2. Set **domains** on the `app` service: both the apex `feedback.example.com` **and** the wildcard
+   `*.feedback.example.com` (so every project subdomain resolves and gets a TLS cert). Coolify terminates
+   TLS and routes to port 3000 (wired through the `SERVICE_FQDN_APP_3000` magic variable).
+3. Set `ROOT_DOMAIN` to that apex (e.g. `feedback.example.com`) so the app knows how to map subdomains to
+   projects and scope the shared session cookie.
+4. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the environment — the Postgres password is generated for you
+   via `SERVICE_PASSWORD_POSTGRES`. A default project is created on first boot if none exists.
+5. Deploy. `GET /api/health` is used as the health check. Sign in as the super-admin and add your projects
+   at `/admin/projects`.
 
 ### Anywhere else
 

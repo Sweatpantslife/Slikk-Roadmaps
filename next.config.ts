@@ -19,6 +19,12 @@ function serverActionOrigins(): string[] {
         return v;
       }
     });
+
+  // Every project is served from a subdomain of ROOT_DOMAIN, so trust the apex
+  // and the wildcard (Next supports `*` patterns in allowedOrigins).
+  const root = (process.env.ROOT_DOMAIN ?? "").trim().toLowerCase();
+  if (root && root !== "localhost") hosts.push(root, `*.${root}`);
+
   return [...new Set(hosts)];
 }
 

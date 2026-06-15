@@ -3,7 +3,6 @@
 import { useActionState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { deleteChangelogEntry, saveChangelogEntry, type FormState } from "@/lib/actions";
-import { APPS } from "@/lib/config";
 import { CHANGELOG_LABELS, CHANGELOG_LABEL_META } from "@/lib/types";
 
 type Entry = {
@@ -11,7 +10,6 @@ type Entry = {
   title: string;
   body: string;
   labels: string[];
-  appId: string | null;
   published: boolean;
   publishedAt: string; // yyyy-MM-dd
 };
@@ -58,37 +56,17 @@ export function ChangelogEditor({ entry }: { entry?: Entry }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label htmlFor="cl-app" className="mb-1 block text-sm font-medium text-stone-700">
-            App
-          </label>
-          <select
-            id="cl-app"
-            name="appId"
-            defaultValue={entry?.appId ?? ""}
-            className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100"
-          >
-            <option value="">All apps</option>
-            {APPS.map((app) => (
-              <option key={app.id} value={app.id}>
-                {app.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor="cl-date" className="mb-1 block text-sm font-medium text-stone-700">
-            Publish date
-          </label>
-          <input
-            id="cl-date"
-            type="date"
-            name="publishedAt"
-            defaultValue={entry?.publishedAt ?? new Date().toISOString().slice(0, 10)}
-            className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100"
-          />
-        </div>
+      <div className="sm:max-w-[12rem]">
+        <label htmlFor="cl-date" className="mb-1 block text-sm font-medium text-stone-700">
+          Publish date
+        </label>
+        <input
+          id="cl-date"
+          type="date"
+          name="publishedAt"
+          defaultValue={entry?.publishedAt ?? new Date().toISOString().slice(0, 10)}
+          className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100"
+        />
       </div>
 
       <div>

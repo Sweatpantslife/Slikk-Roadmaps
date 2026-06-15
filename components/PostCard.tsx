@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { BoardPost } from "@/lib/queries";
 import { timeAgo } from "@/lib/format";
-import { AppChip, CategoryBadge, StatusBadge } from "@/components/Badges";
+import { CategoryBadge, StatusBadge } from "@/components/Badges";
 import { VoteButton } from "@/components/VoteButton";
 
 export function PostCard({ post, voted, signedIn }: { post: BoardPost; voted: boolean; signedIn: boolean }) {
@@ -29,7 +29,6 @@ export function PostCard({ post, voted, signedIn }: { post: BoardPost; voted: bo
 
         <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-stone-400">
           <CategoryBadge category={post.category} />
-          <AppChip appId={post.appId} />
           <span className="inline-flex items-center gap-1">
             <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
               <path

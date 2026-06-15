@@ -13,6 +13,40 @@ datasource db {
 //   Post.status   — "UNDER_REVIEW" | "PLANNED" | "IN_PROGRESS" | "SHIPPED" | "CLOSED"
 //   ChangelogEntry.labels — comma-separated "NEW" | "IMPROVED" | "FIXED"
 //   Notification.type — "STATUS_CHANGE" | "OFFICIAL_RESPONSE" | "NEW_COMMENT"
+//   ProjectMember.role — "ADMIN" (room to grow, e.g. "EDITOR")
+
+// A tracked project. `slug` doubles as the subdomain (<slug>.ROOT_DOMAIN);
+// every Post and ChangelogEntry belongs to exactly one project, and the active
+// project is resolved from the request host (see lib/project.ts).
+model Project {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  tagline   String?
+  archived  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  posts            Post[]
+  changelogEntries ChangelogEntry[]
+  members          ProjectMember[]
+}
+
+// Grants a user admin rights over a single project. A global super-admin
+// (User.isAdmin) can administer every project without a membership row.
+model ProjectMember {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  role      String   @default("ADMIN")
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
 
 model User {
   id           String   @id @default(cuid())
@@ -28,6 +62,7 @@ model User {
   votes         Vote[]
   subscriptions Subscription[]
   notifications Notification[]
+  memberships   ProjectMember[]
 }
 
 model Session {
@@ -47,7 +82,7 @@ model Post {
   title            String
   body             String
   category         String    @default("FEATURE")
-  appId            String?
+  projectId        String
   status           String    @default("UNDER_REVIEW")
   pinned           Boolean   @default(false)
   authorId         String
@@ -60,6 +95,7 @@ model Post {
   // includes each post exactly once. Deleting the entry re-queues the post.
   changelogEntryId String?
 
+  project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
   author         User            @relation(fields: [authorId], references: [id], onDelete: Cascade)
   changelogEntry ChangelogEntry? @relation(fields: [changelogEntryId], references: [id], onDelete: SetNull)
   votes          Vote[]
@@ -67,8 +103,8 @@ model Post {
   subscriptions  Subscription[]
   notifications  Notification[]
 
-  @@index([status])
-  @@index([category])
+  @@index([projectId, status])
+  @@index([projectId, category])
   @@index([changelogEntryId])
 }
 
@@ -130,14 +166,15 @@ model ChangelogEntry {
   title       String
   body        String
   labels      String   @default("NEW")
-  appId       String?
+  projectId   String
   published   Boolean  @default(true)
   publishedAt DateTime @default(now())
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   // Shipped posts this entry covers (set by release-notes generation).
-  posts Post[]
+  posts   Post[]
 
-  @@index([published, publishedAt])
+  @@index([projectId, published, publishedAt])
 }

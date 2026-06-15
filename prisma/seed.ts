@@ -36,6 +36,24 @@ const NAMED_USERS = [
 /** Extra accounts used purely to make vote counts real. */
 const FILLER_VOTERS = 40;
 
+/**
+ * Demo projects. The old per-app tags become real, subdomain-scoped projects;
+ * cross-app posts (appId null below) land in the "general" project. `slug`
+ * doubles as the subdomain, e.g. web.<ROOT_DOMAIN>.
+ */
+const PROJECTS = [
+  { slug: "general", name: "Slikk Suite", tagline: "Cross-app feedback for everything Slikk." },
+  { slug: "web", name: "Slikk Web", tagline: "The Slikk web app." },
+  { slug: "mobile", name: "Slikk Mobile", tagline: "Slikk for iOS and Android." },
+  { slug: "desktop", name: "Slikk Desktop", tagline: "The native desktop app." },
+];
+
+/** Per-project demo admins (named user → project slug they can administer). */
+const PROJECT_ADMINS: { user: string; slug: string }[] = [
+  { user: "Priya", slug: "mobile" },
+  { user: "Ravi", slug: "web" },
+];
+
 type SeedPost = {
   title: string;
   body: string;
@@ -344,8 +362,22 @@ async function main() {
   await prisma.comment.deleteMany();
   await prisma.post.deleteMany();
   await prisma.changelogEntry.deleteMany();
+  await prisma.projectMember.deleteMany();
   await prisma.session.deleteMany();
+  await prisma.project.deleteMany();
   await prisma.user.deleteMany();
+
+  // --- Projects ----------------------------------------------------------
+  const projectIdBySlug = new Map<string, string>();
+  for (const p of PROJECTS) {
+    const project = await prisma.project.create({
+      data: { slug: p.slug, name: p.name, tagline: p.tagline },
+    });
+    projectIdBySlug.set(p.slug, project.id);
+  }
+  // Cross-app posts (appId null) belong to the "general" project.
+  const projectIdFor = (appId: string | null) =>
+    projectIdBySlug.get(appId ?? "general") ?? projectIdBySlug.get("general")!;
 
   // --- Users -------------------------------------------------------------
   const admin = await prisma.user.create({
@@ -376,6 +408,15 @@ async function main() {
   // Pool of voters used to make vote counts real (named users first).
   const voterPool = [...users.values(), ...fillerIds];
 
+  // --- Per-project admins (super-admin manages all projects regardless) ---
+  for (const { user, slug } of PROJECT_ADMINS) {
+    const userId = users.get(user);
+    const projectId = projectIdBySlug.get(slug);
+    if (userId && projectId) {
+      await prisma.projectMember.create({ data: { projectId, userId } });
+    }
+  }
+
   // --- Changelog (before posts, so shipped posts can link to entries) -----
   const entryIdByTitle = new Map<string, string>();
   for (const e of CHANGELOG) {
@@ -384,7 +425,7 @@ async function main() {
         title: e.title,
         body: e.body,
         labels: e.labels,
-        appId: e.appId,
+        projectId: projectIdFor(e.appId),
         published: e.published ?? true,
         publishedAt: daysAgo(e.publishedDaysAgo),
       },
@@ -405,7 +446,7 @@ async function main() {
         title: p.title,
         body: p.body,
         category: p.category,
-        appId: p.appId,
+        projectId: projectIdFor(p.appId),
         status: p.status,
         pinned: p.pinned ?? false,
         authorId,
@@ -447,6 +488,7 @@ async function main() {
   }
 
   const counts = {
+    projects: await prisma.project.count(),
     users: await prisma.user.count(),
     posts: await prisma.post.count(),
     votes: await prisma.vote.count(),

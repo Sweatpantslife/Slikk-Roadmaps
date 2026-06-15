@@ -6,9 +6,9 @@ import type { Prisma } from "@prisma/client";
 const TRENDING_WINDOW_DAYS = 14;
 
 export type BoardFilters = {
+  projectId: string;
   q?: string;
   category?: Category;
-  appId?: string;
   sort: Sort;
 };
 
@@ -16,10 +16,10 @@ export type BoardPost = Prisma.PostGetPayload<{
   include: { author: { select: { name: true } }; _count: { select: { comments: true } } };
 }> & { recentVotes: number };
 
-function boardWhere({ q, category, appId }: Omit<BoardFilters, "sort">): Prisma.PostWhereInput {
+function boardWhere({ projectId, q, category }: Omit<BoardFilters, "sort">): Prisma.PostWhereInput {
   return {
+    projectId,
     ...(category ? { category } : {}),
-    ...(appId ? { appId } : {}),
     ...(q
       ? {
           OR: [
@@ -62,7 +62,7 @@ export async function getBoardPosts(filters: BoardFilters): Promise<BoardPost[]>
   return withRecent;
 }
 
-/** Tab counts for the board: total + per category, honoring search/app filters. */
+/** Tab counts for the board: total + per category, honoring search filters. */
 export async function getCategoryCounts(filters: Omit<BoardFilters, "sort" | "category">) {
   const grouped = await prisma.post.groupBy({
     by: ["category"],
@@ -87,21 +87,21 @@ export async function getVotedPostIds(postIds: string[]): Promise<Set<string>> {
 
 const SHIPPED_LIMIT = 30;
 
-export async function getRoadmapPosts() {
+export async function getRoadmapPosts(projectId: string) {
   const include = { _count: { select: { comments: true } } } as const;
   const [planned, inProgress, shipped] = await Promise.all([
     prisma.post.findMany({
-      where: { status: "PLANNED" satisfies Status },
+      where: { projectId, status: "PLANNED" satisfies Status },
       include,
       orderBy: [{ voteCount: "desc" }, { createdAt: "desc" }],
     }),
     prisma.post.findMany({
-      where: { status: "IN_PROGRESS" satisfies Status },
+      where: { projectId, status: "IN_PROGRESS" satisfies Status },
       include,
       orderBy: [{ voteCount: "desc" }, { createdAt: "desc" }],
     }),
     prisma.post.findMany({
-      where: { status: "SHIPPED" satisfies Status },
+      where: { projectId, status: "SHIPPED" satisfies Status },
       include,
       orderBy: [{ shippedAt: "desc" }],
       take: SHIPPED_LIMIT,
@@ -110,9 +110,10 @@ export async function getRoadmapPosts() {
   return { planned, inProgress, shipped };
 }
 
-export async function getPost(id: string) {
-  return prisma.post.findUnique({
-    where: { id },
+/** A post by id, scoped to its project so it 404s on the wrong subdomain. */
+export async function getPost(id: string, projectId: string) {
+  return prisma.post.findFirst({
+    where: { id, projectId },
     include: {
       author: { select: { name: true } },
       comments: { orderBy: { createdAt: "asc" }, include: { author: { select: { name: true } } } },
@@ -131,27 +132,32 @@ export async function isSubscribed(postId: string): Promise<boolean> {
   return !!sub;
 }
 
-export async function getUnreadNotificationCount(): Promise<number> {
+/** Notifications are filtered to the active project (via their related post). */
+function notificationWhere(userId: string, projectId: string): Prisma.NotificationWhereInput {
+  return { userId, OR: [{ post: { projectId } }, { postId: null }] };
+}
+
+export async function getUnreadNotificationCount(projectId: string): Promise<number> {
   const user = await getCurrentUser();
   if (!user) return 0;
-  return prisma.notification.count({ where: { userId: user.id, readAt: null } });
+  return prisma.notification.count({ where: { ...notificationWhere(user.id, projectId), readAt: null } });
 }
 
 const NOTIFICATIONS_LIMIT = 50;
 
-export async function getNotifications() {
+export async function getNotifications(projectId: string) {
   const user = await getCurrentUser();
   if (!user) return [];
   return prisma.notification.findMany({
-    where: { userId: user.id },
+    where: notificationWhere(user.id, projectId),
     orderBy: { createdAt: "desc" },
     take: NOTIFICATIONS_LIMIT,
   });
 }
 
-export async function getChangelogEntries(includeUnpublished = false) {
+export async function getChangelogEntries(projectId: string, includeUnpublished = false) {
   return prisma.changelogEntry.findMany({
-    where: includeUnpublished ? {} : { published: true },
+    where: { projectId, ...(includeUnpublished ? {} : { published: true }) },
     orderBy: { publishedAt: "desc" },
   });
 }

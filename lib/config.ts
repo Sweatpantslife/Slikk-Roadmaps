@@ -1,15 +1,12 @@
 /**
- * Site-wide configuration for the Slikk feedback hub.
- * Edit the `apps` list to match your team's products — every board,
- * roadmap and changelog filter is driven by this list.
+ * Site-wide defaults for the Slikk feedback hub.
+ *
+ * Projects (the boards, roadmaps and changelogs) are now data-driven — each
+ * lives on its own subdomain and is managed by a super-admin under
+ * `/admin/projects`, so there's no static list to edit here. `SITE` holds the
+ * shared branding shown on the project index and as the fallback for a
+ * project's own name/tagline.
  */
-
-export type AppInfo = {
-  id: string;
-  name: string;
-  /** Tailwind classes used for the app's chip on cards. */
-  chipClass: string;
-};
 
 export const SITE = {
   name: "Slikk",
@@ -21,12 +18,19 @@ export const SITE = {
   contactEmail: "feedback@slikk.app",
 } as const;
 
-export const APPS: AppInfo[] = [
-  { id: "web", name: "Slikk Web", chipClass: "bg-sky-50 text-sky-700 ring-sky-200" },
-  { id: "mobile", name: "Slikk Mobile", chipClass: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
-  { id: "desktop", name: "Slikk Desktop", chipClass: "bg-orange-50 text-orange-700 ring-orange-200" },
+/** Tailwind chip palette, picked deterministically from a project slug. */
+const PROJECT_CHIP_CLASSES = [
+  "bg-sky-50 text-sky-700 ring-sky-200",
+  "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  "bg-orange-50 text-orange-700 ring-orange-200",
+  "bg-violet-50 text-violet-700 ring-violet-200",
+  "bg-rose-50 text-rose-700 ring-rose-200",
+  "bg-amber-50 text-amber-700 ring-amber-200",
+  "bg-teal-50 text-teal-700 ring-teal-200",
 ];
 
-export function getApp(id: string | null | undefined): AppInfo | undefined {
-  return APPS.find((a) => a.id === id);
+export function projectChipClass(slug: string): string {
+  let hash = 0;
+  for (let i = 0; i < slug.length; i++) hash = (hash * 31 + slug.charCodeAt(i)) >>> 0;
+  return PROJECT_CHIP_CLASSES[hash % PROJECT_CHIP_CLASSES.length];
 }

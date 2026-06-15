@@ -59,7 +59,7 @@ export function ReleaseNotesIngestDoc() {
               noise — and <code className="rounded bg-stone-100 px-1 py-0.5 font-mono text-xs">POST</code>s to{" "}
               <code className="rounded bg-stone-100 px-1 py-0.5 font-mono text-xs">/api/release-notes/ingest</code>.
             </li>
-            <li>A per-app draft entry lands in the list below, ready to review and publish.</li>
+            <li>A draft entry lands in the list below for this project, ready to review and publish.</li>
           </ol>
         </div>
 
@@ -90,7 +90,7 @@ Fixes-Feedback: cmqbfh8mo00c97dlejezikta0`}
               <code className="rounded bg-stone-100 px-1 py-0.5 font-mono text-xs">examples/app-repo-release-notes.yml</code>{" "}
               into the repo as{" "}
               <code className="rounded bg-stone-100 px-1 py-0.5 font-mono text-xs">.github/workflows/release-notes.yml</code>{" "}
-              and set its <code className="rounded bg-stone-100 px-1 py-0.5 font-mono text-xs">APP_ID</code>.
+              and set its <code className="rounded bg-stone-100 px-1 py-0.5 font-mono text-xs">PROJECT_SLUG</code>.
             </li>
             <li>
               Add the repo secrets{" "}

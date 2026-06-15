@@ -28,9 +28,9 @@ export async function POST(request: Request) {
   if (entries.length > 0) revalidatePath("/", "layout");
 
   return Response.json({
-    created: entries.map(({ entryId, appId, title, postCount, published }) => ({
+    created: entries.map(({ entryId, projectSlug, title, postCount, published }) => ({
       id: entryId,
-      appId,
+      projectSlug,
       title,
       postCount,
       published,

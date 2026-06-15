@@ -10,13 +10,19 @@ import {
   hashPassword,
   isValidEmail,
   MIN_PASSWORD_LENGTH,
-  requireAdmin,
   requireUser,
   safeNextPath,
   startSession,
   verifyPassword,
 } from "@/lib/auth";
-import { getApp, SITE } from "@/lib/config";
+import {
+  canAdminProject,
+  getActiveProject,
+  requireActiveProjectAdmin,
+  requireSuperAdmin,
+} from "@/lib/project";
+import { validateSlug } from "@/lib/domain";
+import { SITE } from "@/lib/config";
 import { generateReleaseNotes } from "@/lib/release-notes";
 import { isCategory, isStatus, parseLabels, STATUS_META } from "@/lib/types";
 
@@ -107,9 +113,22 @@ async function notifySubscribers(
   });
 }
 
+/** A post by id, but only if it belongs to the current subdomain's project. */
+async function scopedPost(postId: string, projectId: string) {
+  return prisma.post.findFirst({
+    where: { id: postId, projectId },
+    select: { id: true, title: true, pinned: true },
+  });
+}
+
 export async function toggleSubscription(postId: string): Promise<{ subscribed: boolean } | { error: string }> {
   const user = await getCurrentUser();
   if (!user) return { error: "UNAUTHENTICATED" };
+  const project = await getActiveProject();
+  if (!project) return { error: "This post no longer exists." };
+
+  const post = await scopedPost(postId, project.id);
+  if (!post) return { error: "This post no longer exists." };
 
   const existing = await prisma.subscription.findUnique({
     where: { postId_userId: { postId, userId: user.id } },
@@ -139,11 +158,12 @@ export async function markAllNotificationsRead(): Promise<void> {
 export async function createPost(_prev: FormState, formData: FormData): Promise<FormState> {
   const user = await getCurrentUser();
   if (!user) return { error: "Sign in to post feedback." };
+  const project = await getActiveProject();
+  if (!project) return { error: "Open a project to post feedback." };
 
   const title = String(formData.get("title") ?? "").trim();
   const body = String(formData.get("body") ?? "").trim();
   const category = String(formData.get("category") ?? "");
-  const appId = String(formData.get("appId") ?? "");
 
   if (title.length < 4) return { error: "Give your post a short, descriptive title (at least 4 characters)." };
   if (title.length > 120) return { error: "Keep the title under 120 characters — details go in the description." };
@@ -157,7 +177,7 @@ export async function createPost(_prev: FormState, formData: FormData): Promise<
       title,
       body,
       category,
-      appId: getApp(appId)?.id ?? null,
+      projectId: project.id,
       authorId: user.id,
       voteCount: 1,
       votes: { create: { userId: user.id } },
@@ -172,8 +192,10 @@ export async function createPost(_prev: FormState, formData: FormData): Promise<
 export async function toggleVote(postId: string): Promise<{ voted: boolean; count: number } | { error: string }> {
   const user = await getCurrentUser();
   if (!user) return { error: "UNAUTHENTICATED" };
+  const project = await getActiveProject();
+  if (!project) return { error: "This post no longer exists." };
 
-  const post = await prisma.post.findUnique({ where: { id: postId }, select: { id: true } });
+  const post = await scopedPost(postId, project.id);
   if (!post) return { error: "This post no longer exists." };
 
   const existing = await prisma.vote.findUnique({
@@ -202,22 +224,26 @@ export async function toggleVote(postId: string): Promise<{ voted: boolean; coun
 export async function addComment(postId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const user = await getCurrentUser();
   if (!user) return { error: "Sign in to comment." };
+  const project = await getActiveProject();
+  if (!project) return { error: "This post no longer exists." };
 
   const body = String(formData.get("body") ?? "").trim();
   if (!body) return { error: "Write a comment first." };
   if (body.length > 3000) return { error: "Comment is too long (max 3,000 characters)." };
 
-  const post = await prisma.post.findUnique({ where: { id: postId }, select: { id: true, title: true } });
+  const post = await scopedPost(postId, project.id);
   if (!post) return { error: "This post no longer exists." };
 
+  // Admins of this project (super-admins included) comment with a team badge.
+  const isTeam = await canAdminProject(user, project.id);
   await prisma.comment.create({
-    data: { postId, body, authorId: user.id, isTeam: user.isAdmin },
+    data: { postId, body, authorId: user.id, isTeam },
   });
   await subscribe(postId, user.id);
   await notifySubscribers(
     postId,
     "NEW_COMMENT",
-    `${user.isAdmin ? `${user.name} (${SITE.name} team)` : user.name} commented on “${post.title}”`,
+    `${isTeam ? `${user.name} (${SITE.name} team)` : user.name} commented on “${post.title}”`,
     user.id,
   );
 
@@ -226,12 +252,15 @@ export async function addComment(postId: string, _prev: FormState, formData: For
 }
 
 // ---------------------------------------------------------------------------
-// Admin: post triage
+// Admin: post triage (scoped to the active project)
 // ---------------------------------------------------------------------------
 
 export async function setPostStatus(postId: string, status: string): Promise<void> {
-  const admin = await requireAdmin();
+  const { project, user } = await requireActiveProjectAdmin();
   if (!isStatus(status)) throw new Error("Unknown status");
+  const target = await scopedPost(postId, project.id);
+  if (!target) throw new Error("Post not found");
+
   const post = await prisma.post.update({
     where: { id: postId },
     data: { status, shippedAt: status === "SHIPPED" ? new Date() : null },
@@ -241,20 +270,24 @@ export async function setPostStatus(postId: string, status: string): Promise<voi
     postId,
     "STATUS_CHANGE",
     `“${post.title}” moved to ${STATUS_META[status].label}`,
-    admin.id,
+    user.id,
   );
   revalidateAll();
 }
 
 export async function togglePinned(postId: string): Promise<void> {
-  await requireAdmin();
-  const post = await prisma.post.findUniqueOrThrow({ where: { id: postId }, select: { pinned: true } });
+  const { project } = await requireActiveProjectAdmin();
+  const post = await scopedPost(postId, project.id);
+  if (!post) throw new Error("Post not found");
   await prisma.post.update({ where: { id: postId }, data: { pinned: !post.pinned } });
   revalidateAll();
 }
 
 export async function setOfficialResponse(postId: string, _prev: FormState, formData: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const { project, user } = await requireActiveProjectAdmin();
+  const target = await scopedPost(postId, project.id);
+  if (!target) return { error: "Post not found." };
+
   const response = String(formData.get("response") ?? "").trim();
   const post = await prisma.post.update({
     where: { id: postId },
@@ -266,7 +299,7 @@ export async function setOfficialResponse(postId: string, _prev: FormState, form
       postId,
       "OFFICIAL_RESPONSE",
       `The ${SITE.name} team responded to “${post.title}”`,
-      admin.id,
+      user.id,
     );
   }
   revalidateAll();
@@ -274,30 +307,36 @@ export async function setOfficialResponse(postId: string, _prev: FormState, form
 }
 
 export async function deletePost(postId: string): Promise<void> {
-  await requireAdmin();
+  const { project } = await requireActiveProjectAdmin();
+  const post = await scopedPost(postId, project.id);
+  if (!post) throw new Error("Post not found");
   await prisma.post.delete({ where: { id: postId } });
   revalidateAll();
   redirect("/");
 }
 
 export async function deleteComment(commentId: string): Promise<void> {
-  await requireAdmin();
+  const { project } = await requireActiveProjectAdmin();
+  const comment = await prisma.comment.findFirst({
+    where: { id: commentId, post: { projectId: project.id } },
+    select: { id: true },
+  });
+  if (!comment) throw new Error("Comment not found");
   await prisma.comment.delete({ where: { id: commentId } });
   revalidateAll();
 }
 
 // ---------------------------------------------------------------------------
-// Admin: changelog
+// Admin: changelog (scoped to the active project)
 // ---------------------------------------------------------------------------
 
 export async function saveChangelogEntry(_prev: FormState, formData: FormData): Promise<FormState> {
-  await requireAdmin();
+  const { project } = await requireActiveProjectAdmin();
 
   const id = String(formData.get("id") ?? "");
   const title = String(formData.get("title") ?? "").trim();
   const body = String(formData.get("body") ?? "").trim();
   const labels = parseLabels(formData.getAll("labels").map(String).join(","));
-  const appId = getApp(String(formData.get("appId") ?? ""))?.id ?? null;
   const published = formData.get("published") === "on";
   const publishedAtRaw = String(formData.get("publishedAt") ?? "");
   const publishedAt = publishedAtRaw ? new Date(publishedAtRaw) : new Date();
@@ -307,11 +346,16 @@ export async function saveChangelogEntry(_prev: FormState, formData: FormData): 
   if (labels.length === 0) return { error: "Pick at least one label (New / Improved / Fixed)." };
   if (isNaN(publishedAt.getTime())) return { error: "Invalid publish date." };
 
-  const data = { title, body, labels: labels.join(","), appId, published, publishedAt };
+  const data = { title, body, labels: labels.join(","), published, publishedAt };
   if (id) {
+    const existing = await prisma.changelogEntry.findFirst({
+      where: { id, projectId: project.id },
+      select: { id: true },
+    });
+    if (!existing) return { error: "Entry not found." };
     await prisma.changelogEntry.update({ where: { id }, data });
   } else {
-    await prisma.changelogEntry.create({ data });
+    await prisma.changelogEntry.create({ data: { ...data, projectId: project.id } });
   }
 
   revalidateAll();
@@ -319,16 +363,95 @@ export async function saveChangelogEntry(_prev: FormState, formData: FormData): 
 }
 
 export async function deleteChangelogEntry(id: string): Promise<void> {
-  await requireAdmin();
+  const { project } = await requireActiveProjectAdmin();
+  const entry = await prisma.changelogEntry.findFirst({
+    where: { id, projectId: project.id },
+    select: { id: true },
+  });
+  if (!entry) throw new Error("Entry not found");
   await prisma.changelogEntry.delete({ where: { id } });
   revalidateAll();
   redirect("/admin/changelog");
 }
 
-/** One draft entry per app, covering every shipped post not yet in the changelog. */
+/** One draft entry covering every shipped post in the active project not yet in the changelog. */
 export async function generateReleaseNoteDrafts(): Promise<{ entries: number; posts: number }> {
-  await requireAdmin();
-  const entries = await generateReleaseNotes({ publish: false });
+  const { project } = await requireActiveProjectAdmin();
+  const entries = await generateReleaseNotes({ projectId: project.id, publish: false });
   if (entries.length > 0) revalidateAll();
   return { entries: entries.length, posts: entries.reduce((sum, e) => sum + e.postCount, 0) };
+}
+
+// ---------------------------------------------------------------------------
+// Super-admin: projects & per-project admins
+// ---------------------------------------------------------------------------
+
+export async function createProject(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSuperAdmin();
+  const name = String(formData.get("name") ?? "").trim();
+  const tagline = String(formData.get("tagline") ?? "").trim();
+  const slugResult = validateSlug(String(formData.get("slug") ?? ""));
+
+  if (name.length < 2) return { error: "Give the project a name." };
+  if (name.length > 60) return { error: "Keep the project name under 60 characters." };
+  if (!slugResult.ok) return { error: slugResult.error };
+
+  const existing = await prisma.project.findUnique({ where: { slug: slugResult.slug } });
+  if (existing) return { error: `The slug “${slugResult.slug}” is already taken.` };
+
+  await prisma.project.create({
+    data: { slug: slugResult.slug, name, tagline: tagline || null },
+  });
+  revalidateAll();
+  redirect("/admin/projects");
+}
+
+export async function updateProject(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSuperAdmin();
+  const id = String(formData.get("id") ?? "");
+  const name = String(formData.get("name") ?? "").trim();
+  const tagline = String(formData.get("tagline") ?? "").trim();
+  const archived = formData.get("archived") === "on";
+  const slugResult = validateSlug(String(formData.get("slug") ?? ""));
+
+  if (!id) return { error: "Missing project." };
+  if (name.length < 2) return { error: "Give the project a name." };
+  if (name.length > 60) return { error: "Keep the project name under 60 characters." };
+  if (!slugResult.ok) return { error: slugResult.error };
+
+  const clash = await prisma.project.findFirst({
+    where: { slug: slugResult.slug, NOT: { id } },
+    select: { id: true },
+  });
+  if (clash) return { error: `The slug “${slugResult.slug}” is already taken.` };
+
+  await prisma.project.update({
+    where: { id },
+    data: { slug: slugResult.slug, name, tagline: tagline || null, archived },
+  });
+  revalidateAll();
+  redirect("/admin/projects");
+}
+
+export async function addProjectAdmin(projectId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireSuperAdmin();
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  if (!isValidEmail(email)) return { error: "Enter a valid email address." };
+
+  const user = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+  if (!user) return { error: "No account with that email — they need to register first." };
+
+  await prisma.projectMember.upsert({
+    where: { projectId_userId: { projectId, userId: user.id } },
+    update: {},
+    create: { projectId, userId: user.id },
+  });
+  revalidateAll();
+  return undefined;
+}
+
+export async function removeProjectMember(memberId: string): Promise<void> {
+  await requireSuperAdmin();
+  await prisma.projectMember.delete({ where: { id: memberId } });
+  revalidateAll();
 }
