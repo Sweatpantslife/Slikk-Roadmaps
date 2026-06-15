@@ -2,10 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getCurrentUser } from "@/lib/auth";
+import { getActiveProject, requireActiveProject, canAdminProject } from "@/lib/project";
 import { getPost, getVotedPostIds, isSubscribed } from "@/lib/queries";
 import { formatDate, timeAgo } from "@/lib/format";
 import { SITE } from "@/lib/config";
-import { AppChip, CategoryBadge, StatusBadge } from "@/components/Badges";
+import { CategoryBadge, StatusBadge } from "@/components/Badges";
 import { CommentForm } from "@/components/CommentForm";
 import { Markdown } from "@/components/Markdown";
 import { SubscribeButton } from "@/components/SubscribeButton";
@@ -16,16 +17,18 @@ import { PostAdminPanel } from "@/components/admin/PostAdminPanel";
 type Params = Promise<{ id: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const post = await getPost((await params).id);
+  const project = await getActiveProject();
+  const post = project ? await getPost((await params).id, project.id) : null;
   return { title: post ? post.title : "Post not found" };
 }
 
 export default async function PostPage({ params }: { params: Params }) {
   const { id } = await params;
-  const [post, user] = await Promise.all([getPost(id), getCurrentUser()]);
+  const project = await requireActiveProject();
+  const [post, user] = await Promise.all([getPost(id, project.id), getCurrentUser()]);
   if (!post) notFound();
   const [votedIds, subscribed] = await Promise.all([getVotedPostIds([post.id]), isSubscribed(post.id)]);
-  const admin = !!user?.isAdmin;
+  const admin = await canAdminProject(user, project.id);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -46,7 +49,6 @@ export default async function PostPage({ params }: { params: Params }) {
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={post.status} />
               <CategoryBadge category={post.category} />
-              <AppChip appId={post.appId} />
               {post.pinned && (
                 <span className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">
                   Pinned

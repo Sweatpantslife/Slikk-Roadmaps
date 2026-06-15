@@ -13,7 +13,6 @@ type TriagePost = {
   voteCount: number;
   commentCount: number;
   categoryLabel: string;
-  appName?: string;
 };
 
 export function TriageRow({ post }: { post: TriagePost }) {
@@ -37,7 +36,6 @@ export function TriageRow({ post }: { post: TriagePost }) {
         <p className="mt-0.5 text-xs text-stone-400">
           {post.voteCount} {post.voteCount === 1 ? "vote" : "votes"} · {post.commentCount}{" "}
           {post.commentCount === 1 ? "comment" : "comments"} · {post.categoryLabel}
-          {post.appName ? ` · ${post.appName}` : ""}
         </p>
       </div>
 

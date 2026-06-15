@@ -2,22 +2,27 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { getCurrentUser } from "@/lib/auth";
+import { requireActiveProject, canAdminProject } from "@/lib/project";
 import { getChangelogEntries } from "@/lib/queries";
-import { getPendingGroups } from "@/lib/release-notes";
+import { getPendingShippedPosts } from "@/lib/release-notes";
 import { parseLabels } from "@/lib/types";
 import { formatDate } from "@/lib/format";
-import { AppChip, ChangelogLabelBadge } from "@/components/Badges";
+import { ChangelogLabelBadge } from "@/components/Badges";
 import { GenerateReleaseNotes } from "@/components/admin/GenerateReleaseNotes";
 import { ReleaseNotesIngestDoc } from "@/components/admin/ReleaseNotesIngestDoc";
 
 export const metadata: Metadata = { title: "Manage changelog" };
 
 export default async function AdminChangelogPage() {
+  const project = await requireActiveProject();
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/admin/changelog");
-  if (!user.isAdmin) redirect("/admin");
+  if (!(await canAdminProject(user, project.id))) redirect("/admin");
 
-  const [entries, pendingGroups] = await Promise.all([getChangelogEntries(true), getPendingGroups()]);
+  const [entries, pending] = await Promise.all([
+    getChangelogEntries(project.id, true),
+    getPendingShippedPosts(project.id),
+  ]);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -38,9 +43,7 @@ export default async function AdminChangelogPage() {
         </Link>
       </section>
 
-      <GenerateReleaseNotes
-        pending={pendingGroups.map((g) => ({ appName: g.appName, postCount: g.posts.length }))}
-      />
+      <GenerateReleaseNotes pendingCount={pending.length} />
 
       <ReleaseNotesIngestDoc />
 
@@ -64,7 +67,6 @@ export default async function AdminChangelogPage() {
               {parseLabels(entry.labels).map((label) => (
                 <ChangelogLabelBadge key={label} label={label} />
               ))}
-              <AppChip appId={entry.appId} />
             </div>
           </Link>
         ))}

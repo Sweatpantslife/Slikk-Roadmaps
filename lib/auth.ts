@@ -1,11 +1,18 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import { cache } from "react";
 import { prisma } from "@/lib/db";
 import type { User } from "@prisma/client";
+import { cookieDomainFor } from "@/lib/domain";
 
 const SESSION_COOKIE = "slikk_session";
 const SESSION_DAYS = 30;
+
+/** Cookie domain for the current request so sessions span every subdomain. */
+async function sessionCookieDomain(): Promise<string | undefined> {
+  const host = (await headers()).get("host");
+  return cookieDomainFor(host);
+}
 
 // ---------------------------------------------------------------------------
 // Passwords (scrypt, "salt:hash" hex)
@@ -52,6 +59,7 @@ export async function startSession(userId: string): Promise<void> {
     sameSite: "lax",
     maxAge: SESSION_DAYS * 24 * 60 * 60,
     path: "/",
+    domain: await sessionCookieDomain(),
   });
 }
 
@@ -60,7 +68,15 @@ export async function endSession(): Promise<void> {
   const token = store.get(SESSION_COOKIE)?.value;
   if (token) {
     await prisma.session.deleteMany({ where: { token } });
-    store.delete(SESSION_COOKIE);
+    // Clear with the same domain the cookie was set on, or it lingers.
+    store.set(SESSION_COOKIE, "", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 0,
+      path: "/",
+      domain: await sessionCookieDomain(),
+    });
   }
 }
 

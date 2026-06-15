@@ -70,6 +70,15 @@ async function main() {
     } else {
       console.log(`[bootstrap-admin] Admin account ${email} already exists — no changes.`);
     }
+
+    // Ensure at least one project exists so the hub is usable on first boot.
+    // Never touches existing projects — the super-admin manages them in the UI.
+    if ((await prisma.project.count()) === 0) {
+      const slug = (process.env.DEFAULT_PROJECT_SLUG ?? "general").trim().toLowerCase() || "general";
+      const projectName = (process.env.DEFAULT_PROJECT_NAME ?? "General").trim() || "General";
+      await prisma.project.create({ data: { slug, name: projectName } });
+      console.log(`[bootstrap-admin] Created default project "${slug}" at ${slug}.<ROOT_DOMAIN>.`);
+    }
   } finally {
     await prisma.$disconnect();
   }

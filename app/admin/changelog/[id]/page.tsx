@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { getCurrentUser } from "@/lib/auth";
+import { requireActiveProject, canAdminProject } from "@/lib/project";
 import { prisma } from "@/lib/db";
 import { parseLabels } from "@/lib/types";
 import { toDateInputValue } from "@/lib/format";
@@ -11,11 +12,12 @@ export const metadata: Metadata = { title: "Edit changelog entry" };
 
 export default async function EditChangelogEntryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const project = await requireActiveProject();
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=/admin/changelog/${id}`);
-  if (!user.isAdmin) redirect("/admin");
-  const entry = await prisma.changelogEntry.findUnique({
-    where: { id },
+  if (!(await canAdminProject(user, project.id))) redirect("/admin");
+  const entry = await prisma.changelogEntry.findFirst({
+    where: { id, projectId: project.id },
     include: { posts: { select: { id: true, title: true }, orderBy: { voteCount: "desc" } } },
   });
   if (!entry) notFound();
@@ -32,7 +34,6 @@ export default async function EditChangelogEntryPage({ params }: { params: Promi
             title: entry.title,
             body: entry.body,
             labels: parseLabels(entry.labels),
-            appId: entry.appId,
             published: entry.published,
             publishedAt: toDateInputValue(entry.publishedAt),
           }}

@@ -2,10 +2,11 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import { getCurrentUser } from "@/lib/auth";
+import { requireActiveProject } from "@/lib/project";
 import { getRoadmapPosts, getVotedPostIds } from "@/lib/queries";
 import { ROADMAP_COLUMNS, STATUS_META } from "@/lib/types";
 import { formatShortDate } from "@/lib/format";
-import { AppChip, CategoryBadge } from "@/components/Badges";
+import { CategoryBadge } from "@/components/Badges";
 import { VoteButton } from "@/components/VoteButton";
 
 export const metadata: Metadata = {
@@ -26,7 +27,6 @@ function RoadmapCard({ post, voted, signedIn }: { post: RoadmapPost; voted: bool
         <h3 className="text-sm font-medium leading-snug text-stone-900 group-hover:text-violet-700">{post.title}</h3>
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-stone-400">
           <CategoryBadge category={post.category} />
-          <AppChip appId={post.appId} />
           {post.status === "SHIPPED" && post.shippedAt && (
             <span className="font-medium text-emerald-600">Shipped {formatShortDate(post.shippedAt)}</span>
           )}
@@ -48,7 +48,11 @@ function RoadmapCard({ post, voted, signedIn }: { post: RoadmapPost; voted: bool
 }
 
 export default async function RoadmapPage() {
-  const [{ planned, inProgress, shipped }, user] = await Promise.all([getRoadmapPosts(), getCurrentUser()]);
+  const project = await requireActiveProject();
+  const [{ planned, inProgress, shipped }, user] = await Promise.all([
+    getRoadmapPosts(project.id),
+    getCurrentUser(),
+  ]);
   const columns = [planned, inProgress, shipped];
   const allIds = columns.flat().map((p) => p.id);
   const votedIds = await getVotedPostIds(allIds);

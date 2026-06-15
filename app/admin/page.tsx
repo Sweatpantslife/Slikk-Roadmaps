@@ -2,23 +2,24 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { getCurrentUser } from "@/lib/auth";
+import { requireActiveProject, canAdminProject } from "@/lib/project";
 import { prisma } from "@/lib/db";
-import { getApp } from "@/lib/config";
 import { CATEGORY_META, STATUS_META, isCategory, isStatus } from "@/lib/types";
 import { TriageRow } from "@/components/admin/TriageRow";
 
 export const metadata: Metadata = { title: "Admin" };
 
 export default async function AdminPage() {
+  const project = await requireActiveProject();
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/admin");
-  if (!user.isAdmin) {
+  if (!(await canAdminProject(user, project.id))) {
     return (
       <div className="mx-auto mt-12 max-w-md rounded-2xl border border-stone-200 bg-white p-6 text-center">
         <h1 className="text-lg font-semibold text-stone-900">Team members only</h1>
         <p className="mt-1 text-sm text-stone-500">
-          Your account ({user.email}) doesn’t have admin access. Ask a teammate to promote you with{" "}
-          <code className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-xs">npm run make-admin -- {user.email}</code>
+          Your account ({user.email}) can’t administer <span className="font-medium">{project.name}</span>. Ask a
+          super-admin to add you as an admin of this project.
         </p>
         <Link href="/" className="mt-4 inline-block text-sm font-medium text-violet-700 hover:underline">
           Back to the board
@@ -28,6 +29,7 @@ export default async function AdminPage() {
   }
 
   const posts = await prisma.post.findMany({
+    where: { projectId: project.id },
     include: { _count: { select: { comments: true } } },
     orderBy: [{ createdAt: "desc" }],
   });
@@ -41,7 +43,7 @@ export default async function AdminPage() {
     <div>
       <section className="flex flex-wrap items-center justify-between gap-4 py-6">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-stone-900">Admin</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-stone-900">Admin · {project.name}</h1>
           <p className="mt-1 text-sm text-stone-500">Triage feedback, update statuses, and publish the changelog.</p>
         </div>
         <Link
@@ -77,7 +79,6 @@ export default async function AdminPage() {
               voteCount: post.voteCount,
               commentCount: post._count.comments,
               categoryLabel: isCategory(post.category) ? CATEGORY_META[post.category].label : post.category,
-              appName: getApp(post.appId)?.name,
             }}
           />
         ))}

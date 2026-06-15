@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { createPost, type FormState } from "@/lib/actions";
-import { APPS } from "@/lib/config";
 import { CATEGORIES, CATEGORY_META } from "@/lib/types";
 
 export function NewPostDialog() {
@@ -131,24 +130,6 @@ export function NewPostDialog() {
                   placeholder="What problem does this solve? How would it work?"
                   className="w-full resize-y rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm outline-none transition placeholder:text-stone-400 focus:border-violet-400 focus:ring-2 focus:ring-violet-100"
                 />
-              </div>
-
-              <div>
-                <label htmlFor="post-app" className="mb-1 block text-sm font-medium text-stone-700">
-                  App
-                </label>
-                <select
-                  id="post-app"
-                  name="appId"
-                  className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100"
-                >
-                  <option value="">All apps</option>
-                  {APPS.map((app) => (
-                    <option key={app.id} value={app.id}>
-                      {app.name}
-                    </option>
-                  ))}
-                </select>
               </div>
 
               {state?.error && (

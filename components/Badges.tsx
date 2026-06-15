@@ -1,4 +1,4 @@
-import { getApp } from "@/lib/config";
+import { projectChipClass } from "@/lib/config";
 import {
   CATEGORY_META,
   CHANGELOG_LABEL_META,
@@ -26,10 +26,9 @@ export function CategoryBadge({ category }: { category: string }) {
   return <span className={`${CHIP_BASE} ${CATEGORY_META[category].chipClass}`}>{CATEGORY_META[category].label}</span>;
 }
 
-export function AppChip({ appId }: { appId: string | null }) {
-  const app = getApp(appId);
-  if (!app) return null;
-  return <span className={`${CHIP_BASE} ${app.chipClass}`}>{app.name}</span>;
+/** Shows a project's name as a colored chip — used on the cross-project index. */
+export function ProjectChip({ slug, name }: { slug: string; name: string }) {
+  return <span className={`${CHIP_BASE} ${projectChipClass(slug)}`}>{name}</span>;
 }
 
 export function ChangelogLabelBadge({ label }: { label: ChangelogLabel }) {

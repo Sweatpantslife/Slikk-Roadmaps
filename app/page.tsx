@@ -1,13 +1,16 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { SITE } from "@/lib/config";
 import { getCurrentUser } from "@/lib/auth";
+import { getActiveProject, getActiveProjectSlug } from "@/lib/project";
 import { getBoardPosts, getCategoryCounts, getVotedPostIds } from "@/lib/queries";
 import { isCategory, isSort, type Category, type Sort } from "@/lib/types";
 import { BoardFilterBar } from "@/components/BoardFilterBar";
 import { CategoryTabs } from "@/components/CategoryTabs";
 import { NewPostDialog } from "@/components/NewPostDialog";
 import { PostCard } from "@/components/PostCard";
+import { ProjectIndex } from "@/components/ProjectIndex";
 
 type SearchParams = { [key: string]: string | string[] | undefined };
 
@@ -16,17 +19,23 @@ function first(v: string | string[] | undefined): string {
 }
 
 export default async function BoardPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const project = await getActiveProject();
+  // Root domain → project directory; unknown subdomain → 404.
+  if (!project) {
+    if (await getActiveProjectSlug()) notFound();
+    return <ProjectIndex />;
+  }
+
   const params = await searchParams;
   const q = first(params.q).trim();
   const categoryRaw = first(params.category).toUpperCase();
   const category: Category | undefined = isCategory(categoryRaw) ? categoryRaw : undefined;
   const sortRaw = first(params.sort);
   const sort: Sort = isSort(sortRaw) ? sortRaw : "top";
-  const appId = first(params.app) || undefined;
 
   const [posts, counts, user] = await Promise.all([
-    getBoardPosts({ q: q || undefined, category, appId, sort }),
-    getCategoryCounts({ q: q || undefined, appId }),
+    getBoardPosts({ projectId: project.id, q: q || undefined, category, sort }),
+    getCategoryCounts({ projectId: project.id, q: q || undefined }),
     getCurrentUser(),
   ]);
   const votedIds = await getVotedPostIds(posts.map((p) => p.id));
@@ -34,7 +43,6 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   // Preserved when switching category tabs.
   const carriedParams: Record<string, string> = {};
   if (q) carriedParams.q = q;
-  if (appId) carriedParams.app = appId;
   if (sort !== "top") carriedParams.sort = sort;
 
   return (

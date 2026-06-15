@@ -2,14 +2,12 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { APPS } from "@/lib/config";
 import { SORTS, SORT_META } from "@/lib/types";
 
 export function BoardFilterBar() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const sort = searchParams.get("sort") ?? "top";
-  const appId = searchParams.get("app") ?? "";
   const [q, setQ] = useState(searchParams.get("q") ?? "");
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -44,20 +42,6 @@ export function BoardFilterBar() {
           </button>
         ))}
       </div>
-
-      <select
-        value={appId}
-        onChange={(e) => updateParams({ app: e.target.value })}
-        aria-label="Filter by app"
-        className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100"
-      >
-        <option value="">All apps</option>
-        {APPS.map((app) => (
-          <option key={app.id} value={app.id}>
-            {app.name}
-          </option>
-        ))}
-      </select>
 
       <div className="relative ml-auto min-w-[200px] flex-1 sm:max-w-xs">
         <svg
